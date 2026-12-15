@@ -26,8 +26,31 @@ object DailySparkHooker : DouyinBaseHooker() {
     fun start() {
         if (!started.compareAndSet(false, true)) return
         // 即使总开关关闭也要抓会话：模块 App 的好友选择页依赖这份列表。
+        runAsync()
+        runCatching { registerLifecycle() }
+            .onFailure { YLog.error("$TAG: register lifecycle failed", it) }
+    }
+
+    private fun runAsync() {
         Thread({ runOnce(send = ConfigManager.dailySpark.enabled.value) }, "daily-spark")
             .apply { isDaemon = true }.start()
+    }
+
+    private fun registerLifecycle() {
+        val app = SparkImBridge.hostContext().applicationContext as? android.app.Application ?: return
+        app.registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
+            private var visible = 0
+            override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) = Unit
+            override fun onActivityStarted(a: android.app.Activity) {
+                if (visible++ != 0) return
+                runAsync()
+            }
+            override fun onActivityResumed(a: android.app.Activity) = Unit
+            override fun onActivityPaused(a: android.app.Activity) = Unit
+            override fun onActivityStopped(a: android.app.Activity) { if (visible > 0) visible-- }
+            override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) = Unit
+            override fun onActivityDestroyed(a: android.app.Activity) = Unit
+        })
     }
 
     private val started = java.util.concurrent.atomic.AtomicBoolean(false)

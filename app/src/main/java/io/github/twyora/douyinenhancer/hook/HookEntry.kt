@@ -45,10 +45,10 @@ object HookEntry : YukiHookXposedModule {
                     val verboseDisabled = ConfigManager.module.verboseDisabled.value
                     YLog.info("$TAG: verbose log disabling is $verboseDisabled")
 
-                    HookerRegistry.mainProcessHookers.forEach {
-                        loadHooker(it)
+                    HookerRegistry.mainProcessHookers.forEach { hooker ->
+                        runCatching { loadHooker(hooker) }
+                            .onFailure { YLog.error("loadHooker failed: ${hooker.javaClass.name}", it) }
                     }
-                    // 显式触发续火花会话同步：不依赖 KSP 生成的 HookerRegistry 是否收录它。
                     runCatching { DailySparkHooker.start() }
                         .onFailure { YLog.error("DailySpark start failed", it) }
                 }
