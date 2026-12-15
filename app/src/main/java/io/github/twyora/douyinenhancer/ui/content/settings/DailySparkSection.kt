@@ -17,11 +17,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.twyora.douyinenhancer.bridge.SparkBridgeProvider
 import io.github.twyora.douyinenhancer.config.ConfigManager
 import io.github.twyora.douyinenhancer.ui.components.PreferenceCategory
 import io.github.twyora.douyinenhancer.ui.components.SwitchPreferenceItem
@@ -41,16 +43,22 @@ fun DailySparkSection(modifier: Modifier = Modifier) {
     val enabled by cfg.enabled.observe().collectAsStateWithLifecycle(initialValue = false)
     val message by cfg.message.observe().collectAsStateWithLifecycle(initialValue = cfg.message.value)
     val selectedIds by cfg.selectedIds.observe().collectAsStateWithLifecycle(initialValue = cfg.selectedIds.value)
-    val lastDay by cfg.lastSentDay.observe().collectAsStateWithLifecycle(initialValue = cfg.lastSentDay.value)
-    val sentIds by cfg.sentIds.observe().collectAsStateWithLifecycle(initialValue = cfg.sentIds.value)
 
-    var contactsJson by remember { mutableStateOf(cfg.contacts.value) }
-    var contactsAt by remember { mutableStateOf(cfg.contactsAt.value) }
+    val appContext = LocalContext.current.applicationContext
+    val bridgePrefs = remember {
+        appContext.getSharedPreferences(SparkBridgeProvider.PREFS_NAME, android.content.Context.MODE_PRIVATE)
+    }
+    var contactsJson by remember { mutableStateOf(bridgePrefs.getString(SparkBridgeProvider.KEY_CONTACTS, "").orEmpty()) }
+    var contactsAt by remember { mutableStateOf(bridgePrefs.getLong(SparkBridgeProvider.KEY_CONTACTS_AT, 0L)) }
+    var sentDay by remember { mutableStateOf(bridgePrefs.getString(SparkBridgeProvider.KEY_SENT_DAY, "").orEmpty()) }
+    var sentIds by remember { mutableStateOf(bridgePrefs.getStringSet(SparkBridgeProvider.KEY_SENT_IDS, emptySet()).orEmpty()) }
     var refreshTick by remember { mutableStateOf(0) }
 
     fun reloadContacts() {
-        contactsJson = cfg.contacts.value
-        contactsAt = cfg.contactsAt.value
+        contactsJson = bridgePrefs.getString(SparkBridgeProvider.KEY_CONTACTS, "").orEmpty()
+        contactsAt = bridgePrefs.getLong(SparkBridgeProvider.KEY_CONTACTS_AT, 0L)
+        sentDay = bridgePrefs.getString(SparkBridgeProvider.KEY_SENT_DAY, "").orEmpty()
+        sentIds = bridgePrefs.getStringSet(SparkBridgeProvider.KEY_SENT_IDS, emptySet()).orEmpty()
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -147,7 +155,7 @@ fun DailySparkSection(modifier: Modifier = Modifier) {
                         Text(
                             text = buildString {
                                 append(name)
-                                if (lastDay.isNotBlank() && id in sentIds) append("  · 今日已发")
+                                if (sentDay.isNotBlank() && id in sentIds) append("  · 今日已发")
                             },
                             style = MaterialTheme.typography.bodyMedium
                         )

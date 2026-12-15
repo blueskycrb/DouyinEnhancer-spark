@@ -79,20 +79,21 @@ object DailySparkHooker : DouyinBaseHooker() {
 
             val cfg = ConfigManager.dailySpark
             val today = dayNow()
+            val appContext = SparkImBridge.hostContext()
             val contactsJson = org.json.JSONArray().apply { rows.forEach { put(it) } }.toString()
-            cfg.contacts.value = contactsJson
-            cfg.contactsAt.value = System.currentTimeMillis()
+            SparkBridgeClient.putContacts(appContext, contactsJson)
 
             if (!send) {
                 YLog.info("$TAG: 会话列表已同步 ${rows.size} 条；自动发送未开启，本轮不发")
                 return
             }
 
-            if (cfg.lastSentDay.value != today) {
-                cfg.lastSentDay.value = today
-                cfg.sentIds.value = emptySet()
+            var sentState = SparkBridgeClient.getSent(appContext)
+            if (sentState.day != today) {
+                SparkBridgeClient.putSent(appContext, today, emptySet())
+                sentState = SparkBridgeClient.SentState(today, emptySet())
             }
-            val already = cfg.sentIds.value
+            val already = sentState.ids
             val selected = cfg.selectedIds.value
             val text = cfg.message.value.ifBlank { "续火花～" }
             if (selected.isEmpty()) {
@@ -116,7 +117,7 @@ object DailySparkHooker : DouyinBaseHooker() {
                 }
             }
             if (sent.isNotEmpty()) {
-                cfg.sentIds.value = already + sent
+                SparkBridgeClient.putSent(appContext, today, already + sent)
                 YLog.info("$TAG: 本轮完成，已发 ${sent.size} 个")
             }
         }.onFailure { YLog.error("$TAG: runOnce 异常", it) }
