@@ -92,10 +92,8 @@ object DailySparkHooker : DouyinBaseHooker() {
             }
         }.onFailure { YLog.error("$TAG: runOnce 异常", it) }
     }
-
-    private companion object {
-        const val START_DELAY_MS = 4_000L
-        const val IM_POLL_MS = 2_500L
-        const val MAX_IM_ATTEMPTS = 12
-    }
 }
+
+private const val START_DELAY_MS = 4_000L
+private const val IM_POLL_MS = 2_500L
+private const val MAX_IM_ATTEMPTS = 12
