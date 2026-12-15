@@ -1,7 +1,7 @@
 package io.github.twyora.douyinenhancer.hook.feed
 
+import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
 import com.highcapable.yukihookapi.extension.kavaref.intercept
 import com.highcapable.yukihookapi.hook.core.YukiHookCreator
 import com.highcapable.yukihookapi.hook.log.YLog
@@ -12,7 +12,6 @@ import io.github.twyora.douyinenhancer.hook.HookOnMainProcess
 import io.github.twyora.douyinenhancer.utils.Reflect.getField
 import io.github.twyora.douyinenhancer.utils.Reflect.resolveMethod
 import java.lang.reflect.Field
-import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.ArrayDeque
 import java.util.IdentityHashMap
@@ -25,8 +24,8 @@ private const val MAX_VISITED = 8000
  *
  * 触发点复用 BaseListFragmentPanel.onVideoPlayerEvent 的 EVENT_PLAY_COMPLETED
  * （该事件已被 FeedReplayHooker 验证可靠）。播放完成后从 panel 里找到界面根 View，
- * 在其 View 树里定位 RecyclerView，然后 smoothScrollBy 一屏高度翻到下一项。
- * 不依赖 LayoutManager / position，跨版本更稳定。
+ * 在其上派发一次「从下往上」的滑动手势，等价于用户手动上滑切到下一个视频。
+ * 手势方案与抖音内部使用的容器实现无关，跨版本稳定。
  */
 @HookOnMainProcess
 object AutoPlayNextHooker : DouyinBaseHooker() {
@@ -67,11 +66,11 @@ object AutoPlayNextHooker : DouyinBaseHooker() {
             }
 
             val panel = instance
-            if (verbose) YLog.debug("$TAG: playback completed, scroll to next")
+            if (verbose) YLog.debug("$TAG: playback completed, swipe to next")
 
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                runCatching { scrollToNext(panel) }
-                    .onFailure { YLog.error("$TAG: scroll to next failed", it) }
+                runCatching { swipeToNext(panel) }
+                    .onFailure { YLog.error("$TAG: swipe to next failed", it) }
             }, SCROLL_DELAY_MS)
 
             result
@@ -82,37 +81,53 @@ object AutoPlayNextHooker : DouyinBaseHooker() {
         }
     }
 
-    private fun scrollToNext(panel: Any) {
+    private fun swipeToNext(panel: Any) {
         val root = findRootView(panel)
         if (root == null) {
             YLog.warn("$TAG: root view not found from panel")
             return
         }
 
-        val recyclerView = findRecyclerView(root)
-        if (recyclerView == null) {
-            if (verbose) YLog.debug("$TAG: RecyclerView not found under root ${root.javaClass.simpleName}")
+        val w = root.width
+        val h = root.height
+        if (w <= 0 || h <= 0) {
+            YLog.warn("$TAG: root size invalid (${w}x${h})")
             return
         }
 
-        val height = recyclerView.height.takeIf { it > 0 } ?: root.height
-        if (height <= 0) {
-            YLog.warn("$TAG: RecyclerView height is 0, skip")
-            return
-        }
+        val x = (w * 0.5f)
+        val startY = (h * 0.78f)
+        val endY = (h * 0.22f)
+        val downTime = android.os.SystemClock.uptimeMillis()
 
-        val before = recyclerView.scrollY
-        val invoked = invoke(recyclerView, "smoothScrollBy", 0, height)
-        if (verbose) YLog.debug("$TAG: smoothScrollBy(0,$height) on ${recyclerView.javaClass.name} (scrollY $before -> ${recyclerView.scrollY}, ret=$invoked)")
+        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, startY, 0)
+        root.dispatchTouchEvent(down)
+
+        val steps = 8
+        for (i in 1..steps) {
+            val t = downTime + (i * 12L)
+            val y = startY + (endY - startY) * (i.toFloat() / steps)
+            val move = MotionEvent.obtain(downTime, t, MotionEvent.ACTION_MOVE, x, y, 0)
+            root.dispatchTouchEvent(move)
+            move.recycle()
+        }
+        down.recycle()
+
+        val upTime = downTime + (steps * 12L) + 16L
+        val up = MotionEvent.obtain(downTime, upTime, MotionEvent.ACTION_UP, x, endY, 0)
+        root.dispatchTouchEvent(up)
+        up.recycle()
+
+        if (verbose) YLog.debug("$TAG: swiped up ${startY.toInt()}->${endY.toInt()} on ${root.javaClass.simpleName} (${w}x${h})")
     }
 
     private fun findRootView(panel: Any): View? {
         val seen = IdentityHashMap<Any, Boolean>()
-        val otherQueue = ArrayDeque<Any>()
-        otherQueue.add(panel)
+        val queue = ArrayDeque<Any>()
+        queue.add(panel)
         var visited = 0
-        while (visited < MAX_VISITED && !otherQueue.isEmpty()) {
-            val obj = otherQueue.removeFirst()
+        while (visited < MAX_VISITED && !queue.isEmpty()) {
+            val obj = queue.removeFirst()
             if (seen.put(obj, true) != null) continue
             visited++
             if (obj is View) {
@@ -121,40 +136,13 @@ object AutoPlayNextHooker : DouyinBaseHooker() {
             for (field in allFields(obj.javaClass)) {
                 val value = runCatching { field.get(obj) }.getOrNull() ?: continue
                 if (shouldSkip(value) || value === obj) continue
-                otherQueue.addLast(value)
+                queue.addLast(value)
             }
             if (obj is Collection<*>) {
-                for (element in obj) if (element != null && !shouldSkip(element)) otherQueue.addLast(element)
+                for (element in obj) if (element != null && !shouldSkip(element)) queue.addLast(element)
             }
         }
         return null
-    }
-
-    private fun findRecyclerView(root: View): View? {
-        val queue = ArrayDeque<View>()
-        queue.add(root)
-        var visited = 0
-        while (visited < MAX_VISITED && !queue.isEmpty()) {
-            val view = queue.removeFirst()
-            visited++
-            if (isRecyclerView(view)) return view
-            if (view is ViewGroup) {
-                for (i in 0 until view.childCount) {
-                    val child = view.getChildAt(i) ?: continue
-                    queue.addLast(child)
-                }
-            }
-        }
-        return null
-    }
-
-    private fun isRecyclerView(view: View): Boolean {
-        var node: Class<*>? = view.javaClass
-        while (node != null && node != Any::class.java) {
-            if (node.name.contains("RecyclerView")) return true
-            node = node.superclass
-        }
-        return false
     }
 
     private fun shouldSkip(value: Any): Boolean {
@@ -173,28 +161,6 @@ object AutoPlayNextHooker : DouyinBaseHooker() {
                 if (Modifier.isStatic(field.modifiers)) continue
                 field.isAccessible = true
                 out.add(field)
-            }
-            node = node.superclass
-        }
-        return out
-    }
-
-    private fun invoke(target: Any, name: String, vararg args: Any?): Any? {
-        val methods = allMethods(target.javaClass).filter { it.name == name }
-        for (method in methods) {
-            if (method.parameterTypes.size != args.size) continue
-            runCatching { return method.invoke(target, *args) }
-        }
-        return null
-    }
-
-    private fun allMethods(type: Class<*>): List<Method> {
-        val out = ArrayList<Method>()
-        var node: Class<*>? = type
-        while (node != null && node != Any::class.java) {
-            for (method in node.declaredMethods) {
-                method.isAccessible = true
-                out.add(method)
             }
             node = node.superclass
         }
