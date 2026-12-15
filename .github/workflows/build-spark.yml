@@ -61,8 +61,8 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: spark-v6
-          name: "抖柚 + 每日续火花（合并版·ContentProvider桥修复会话）"
+          tag_name: spark-v7
+          name: "抖柚 + 每日续火花（合并版·唤醒模块App修复会话桥）"
           body: |
             在 DouyinEnhancer 中合并「打开抖音时每日续火花」：
             - 打开 App 直接进入设置页（不再先看到展示页）

@@ -9,7 +9,17 @@ import io.github.twyora.douyinenhancer.bridge.SparkBridgeProvider
 internal object SparkBridgeClient {
     private const val TAG = "DailySpark"
 
+    private fun wakeModuleApp(context: Context) {
+        runCatching {
+            val intent = android.content.Intent(WAKE_ACTION).setPackage(MODULE_PACKAGE)
+            intent.addFlags(android.content.Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+            context.sendBroadcast(intent)
+            Thread.sleep(800)
+        }.onFailure { YLog.warn("$TAG: wake module app failed: ${it.message}") }
+    }
+
     fun putContacts(context: Context, json: String): Boolean = runCatching {
+        wakeModuleApp(context)
         val bundle = Bundle().apply {
             putString(SparkBridgeProvider.KEY_JSON, json)
             putLong(SparkBridgeProvider.KEY_AT, System.currentTimeMillis())
@@ -26,7 +36,11 @@ internal object SparkBridgeClient {
 
     data class SentState(val day: String, val ids: Set<String>)
 
+    private const val MODULE_PACKAGE = "io.github.twyora.douyinenhancer"
+    private const val WAKE_ACTION = "io.github.twyora.douyinenhancer.spark.WAKE"
+
     fun getSent(context: Context): SentState = runCatching {
+        wakeModuleApp(context)
         val result = context.contentResolver
             .call(SparkBridgeProvider.URI, SparkBridgeProvider.METHOD_GET_SENT, null, null)
         SentState(
@@ -39,6 +53,7 @@ internal object SparkBridgeClient {
     }
 
     fun putSent(context: Context, day: String, ids: Set<String>): Boolean = runCatching {
+        wakeModuleApp(context)
         val bundle = Bundle().apply {
             putString(SparkBridgeProvider.KEY_DAY, day)
             putStringArrayList(SparkBridgeProvider.KEY_IDS, ArrayList(ids))

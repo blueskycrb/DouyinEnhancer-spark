@@ -55,6 +55,15 @@
             </intent-filter>
         </activity-alias>
 
+        <receiver
+            android:name=".bridge.SparkWakeReceiver"
+            android:exported="true"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="io.github.twyora.douyinenhancer.spark.WAKE" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name=".bridge.SparkBridgeProvider"
             android:authorities="io.github.twyora.douyinenhancer.spark"
