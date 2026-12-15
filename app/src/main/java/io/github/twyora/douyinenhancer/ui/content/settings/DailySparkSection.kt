@@ -8,37 +8,61 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.twyora.douyinenhancer.config.ConfigManager
 import io.github.twyora.douyinenhancer.ui.components.PreferenceCategory
 import io.github.twyora.douyinenhancer.ui.components.SwitchPreferenceItem
 import org.json.JSONArray
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * 每日续火花设置：开关、固定文案、好友多选。
- * 好友列表由 hook 在打开抖音后写入 ConfigManager.dailySpark.contacts。
+ * 好友列表由 hook 在打开抖音后写入 ConfigManager.dailySpark.contacts（跨进程）。
+ * 这里在每次进入页面 / 页面 resume 时主动重读一次，避免跨进程写入不触发本进程 Flow。
  */
 @Composable
 fun DailySparkSection(modifier: Modifier = Modifier) {
     val cfg = ConfigManager.dailySpark
     val enabled by cfg.enabled.observe().collectAsStateWithLifecycle(initialValue = false)
-    val message by cfg.message.observe().collectAsStateWithLifecycle(initialValue = "续火花～")
-    val contactsJson by cfg.contacts.observe().collectAsStateWithLifecycle(initialValue = "")
-    val selectedIds by cfg.selectedIds.observe().collectAsStateWithLifecycle(initialValue = emptySet())
-    val lastDay by cfg.lastSentDay.observe().collectAsStateWithLifecycle(initialValue = "")
-    val sentIds by cfg.sentIds.observe().collectAsStateWithLifecycle(initialValue = emptySet())
+    val message by cfg.message.observe().collectAsStateWithLifecycle(initialValue = cfg.message.value)
+    val selectedIds by cfg.selectedIds.observe().collectAsStateWithLifecycle(initialValue = cfg.selectedIds.value)
+    val lastDay by cfg.lastSentDay.observe().collectAsStateWithLifecycle(initialValue = cfg.lastSentDay.value)
+    val sentIds by cfg.sentIds.observe().collectAsStateWithLifecycle(initialValue = cfg.sentIds.value)
 
-    var draftMessage by remember(message) { mutableStateOf(message) }
+    var contactsJson by remember { mutableStateOf(cfg.contacts.value) }
+    var contactsAt by remember { mutableStateOf(cfg.contactsAt.value) }
+    var refreshTick by remember { mutableStateOf(0) }
 
-    val contacts = remember(contactsJson) {
+    fun reloadContacts() {
+        contactsJson = cfg.contacts.value
+        contactsAt = cfg.contactsAt.value
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) reloadContacts()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val contacts = remember(contactsJson, refreshTick) {
         val rows = mutableListOf<Pair<String, String>>()
         runCatching {
             val arr = JSONArray(contactsJson)
@@ -69,6 +93,7 @@ fun DailySparkSection(modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(top = 12.dp)
         )
+        var draftMessage by remember(message) { mutableStateOf(message) }
         OutlinedTextField(
             value = draftMessage,
             onValueChange = { draftMessage = it },
@@ -77,16 +102,29 @@ fun DailySparkSection(modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
         )
         Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            androidx.compose.material3.TextButton(onClick = { cfg.message.value = draftMessage.ifBlank { "续火花～" } }) {
+            TextButton(onClick = {
+                cfg.message.value = draftMessage.ifBlank { "续火花～" }
+                reloadContacts()
+            }) {
                 Text("保存文案")
+            }
+            TextButton(onClick = {
+                reloadContacts()
+                refreshTick++
+            }) {
+                Text("刷新好友列表")
             }
         }
 
+        val syncedAt = if (contactsAt > 0) {
+            SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(contactsAt))
+        } else {
+            "尚未同步"
+        }
         Text(
-            text = if (contacts.isEmpty()) {
-                "还没有会话列表：先打开一次抖音，回来再进本页面即可看到好友。"
-            } else {
-                "选择要每天发送的好友（已选 ${selectedIds.size} 人）："
+            text = when {
+                contacts.isEmpty() -> "还没有会话列表（$syncedAt）：先打开一次抖音，回来点「刷新好友列表」。"
+                else -> "选择要每天发送的好友（已选 ${selectedIds.size} 人 · 同步于 $syncedAt）："
             },
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(top = 12.dp)

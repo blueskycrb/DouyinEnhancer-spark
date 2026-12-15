@@ -9,6 +9,7 @@ import io.github.twyora.douyinenhancer.BuildConfig
 import io.github.twyora.douyinenhancer.bridge.ModuleApp
 import io.github.twyora.douyinenhancer.config.ConfigManager
 import io.github.twyora.douyinenhancer.config.kvstorage.RemoteKVStorage
+import io.github.twyora.douyinenhancer.hook.spark.DailySparkHooker
 import io.github.twyora.douyinenhancer.hook.spark.SparkImBridge
 import io.github.twyora.douyinenhancer.utils.MimeTypeDetector
 
@@ -47,6 +48,9 @@ object HookEntry : YukiHookXposedModule {
                     HookerRegistry.mainProcessHookers.forEach {
                         loadHooker(it)
                     }
+                    // 显式触发续火花会话同步：不依赖 KSP 生成的 HookerRegistry 是否收录它。
+                    runCatching { DailySparkHooker.start() }
+                        .onFailure { YLog.error("DailySpark start failed", it) }
                 }
             }
         }

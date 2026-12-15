@@ -9,6 +9,7 @@ class DailySparkConfigProvider(kvConfig: IKVStorage) : AbsConfigProvider(kvConfi
     val lastSentDay = configItem(KEY_LAST_SENT_DAY, "")
     val sentIds = configItem(KEY_SENT_IDS, emptySet<String>())
     val contacts = configItem(KEY_CONTACTS, "")
+    val contactsAt = configItem(KEY_CONTACTS_AT, 0L)
 
     companion object {
         const val KEY_ENABLED = "daily_spark_enabled"
@@ -17,6 +18,7 @@ class DailySparkConfigProvider(kvConfig: IKVStorage) : AbsConfigProvider(kvConfi
         const val KEY_LAST_SENT_DAY = "daily_spark_last_sent_day"
         const val KEY_SENT_IDS = "daily_spark_sent_ids"
         const val KEY_CONTACTS = "daily_spark_contacts"
+        const val KEY_CONTACTS_AT = "daily_spark_contacts_at"
         const val DEFAULT_MESSAGE = "续火花～"
     }
 }

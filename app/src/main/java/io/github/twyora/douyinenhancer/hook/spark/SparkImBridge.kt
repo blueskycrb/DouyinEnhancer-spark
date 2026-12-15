@@ -83,11 +83,24 @@ internal object SparkImBridge {
         service.getter(CONV_LIST_MODEL)
     }.getOrNull()
 
+    private fun conversationFeedFallback(): Any? = runCatching {
+        val api = Class.forName(CONV_LIST_API, false, cl())
+        val companion = api.getDeclaredField("Companion").get(null) ?: return null
+        companion.getter("inst")
+    }.getOrNull()
+
+    private fun readConversationList(): List<*>? {
+        val direct = conversationFeed()?.getter("getAllConversationSync") as? List<*>
+        if (!direct.isNullOrEmpty()) return direct
+        val fallback = conversationFeedFallback()?.getter("getAllConversationSync") as? List<*>
+        if (!fallback.isNullOrEmpty()) return fallback
+        return null
+    }
+
     /** 返回 [{conversationId,name,remarkName,peerUid,isGroup}]，按会话原始顺序。 */
     fun loadContacts(limit: Int = 500): Result<List<JSONObject>> = runCatching {
-        val self = currentUserId().takeUnless { it.isNullOrBlank() } ?: error("未登录")
-        val feed = conversationFeed() ?: error("IM 会话模型未就绪")
-        val list = feed.getter("getAllConversationSync") as? List<*> ?: error("会话列表读取失败")
+        val self = currentUserId()
+        val list = readConversationList() ?: error("IM 会话列表尚未就绪")
         val out = mutableListOf<JSONObject>()
         for (conv in list) {
             if (conv == null) continue
@@ -106,6 +119,7 @@ internal object SparkImBridge {
             if (!isGroup) {
                 val members = (conv.getter("getMemberIds") as? List<*>).orEmpty().mapNotNull { it?.toString() }
                 peerUid = members.firstOrNull { it != self && it.isNotBlank() && it != "0" }.orEmpty()
+                    .ifBlank { members.firstOrNull { it.isNotBlank() && it != "0" }.orEmpty() }
             }
             val row = JSONObject()
                 .put("conversationId", id)

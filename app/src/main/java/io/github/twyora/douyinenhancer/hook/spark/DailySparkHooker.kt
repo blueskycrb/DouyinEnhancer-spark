@@ -21,11 +21,16 @@ object DailySparkHooker : DouyinBaseHooker() {
     private const val TAG = "DailySpark"
     private val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)
 
-    override fun onHook() {
+    override fun onHook() = start()
+
+    fun start() {
+        if (!started.compareAndSet(false, true)) return
         // 即使总开关关闭也要抓会话：模块 App 的好友选择页依赖这份列表。
         Thread({ runOnce(send = ConfigManager.dailySpark.enabled.value) }, "daily-spark")
             .apply { isDaemon = true }.start()
     }
+
+    private val started = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private fun dayNow(): String = dayFormat.format(Date())
 
@@ -53,6 +58,7 @@ object DailySparkHooker : DouyinBaseHooker() {
             val today = dayNow()
             val contactsJson = org.json.JSONArray().apply { rows.forEach { put(it) } }.toString()
             cfg.contacts.value = contactsJson
+            cfg.contactsAt.value = System.currentTimeMillis()
 
             if (!send) {
                 YLog.info("$TAG: 会话列表已同步 ${rows.size} 条；自动发送未开启，本轮不发")
