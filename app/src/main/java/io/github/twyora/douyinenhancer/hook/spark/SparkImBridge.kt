@@ -38,6 +38,7 @@ internal object SparkImBridge {
     fun init(context: Context) {
         appContext = context.applicationContext
         loader = context.classLoader
+        SparkUserProfiles.init(context.classLoader)
     }
 
     fun hostContext(): Context = appContext ?: error("宿主 Context 不可用")
@@ -101,10 +102,11 @@ internal object SparkImBridge {
     fun loadContacts(limit: Int = 500): Result<List<JSONObject>> = runCatching {
         val self = currentUserId()
         val list = readConversationList() ?: error("IM 会话列表尚未就绪")
-        val out = mutableListOf<JSONObject>()
+        val pending = mutableListOf<Triple<JSONObject, String, Boolean>>()
+        val peers = LinkedHashSet<String>()
         for (conv in list) {
             if (conv == null) continue
-            if (out.size >= limit) break
+            if (pending.size >= limit) break
             val id = conv.getter("getConversationId")?.toString().orEmpty()
             if (id.isBlank()) continue
             val kind = (conv.getter("getConversationType") as? Number)?.toInt() ?: 0
@@ -120,15 +122,38 @@ internal object SparkImBridge {
                 val members = (conv.getter("getMemberIds") as? List<*>).orEmpty().mapNotNull { it?.toString() }
                 peerUid = members.firstOrNull { it != self && it.isNotBlank() && it != "0" }.orEmpty()
                     .ifBlank { members.firstOrNull { it.isNotBlank() && it != "0" }.orEmpty() }
+                if (peerUid.isNotBlank()) peers.add(peerUid)
             }
             val row = JSONObject()
                 .put("conversationId", id)
                 .put("name", name)
-                .put("remarkName", "")
                 .put("peerUid", peerUid)
                 .put("isGroup", isGroup)
+            pending += Triple(row, peerUid, isGroup)
+        }
+
+        val profiles = SparkUserProfiles.prefetch(peers)
+        val out = mutableListOf<JSONObject>()
+        var remarkCount = 0
+        var nicknameCount = 0
+        for ((row, peerUid, isGroup) in pending) {
+            if (!isGroup && peerUid.isNotBlank()) {
+                val profile = profiles[peerUid]
+                if (profile != null) {
+                    if (profile.remark.isNotBlank()) {
+                        row.put("remarkName", profile.remark)
+                        remarkCount++
+                    }
+                    if (profile.nickname.isNotBlank()) {
+                        row.put("name", profile.nickname)
+                        nicknameCount++
+                    }
+                }
+            }
+            if (!row.has("remarkName")) row.put("remarkName", "")
             out += row
         }
+        YLog.info("$TAG: 会话 ${out.size} 条，备注 $remarkCount 条，昵称 $nicknameCount 条，查询 uid ${peers.size} 个")
         out
     }
 

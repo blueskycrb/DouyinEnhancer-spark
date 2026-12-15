@@ -61,15 +61,15 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: spark-v7
-          name: "抖柚 + 每日续火花（合并版·唤醒模块App修复会话桥）"
+          tag_name: spark-v8
+          name: "抖柚 + 每日续火花（合并版·好友显示备注名）"
           body: |
             在 DouyinEnhancer 中合并「打开抖音时每日续火花」：
             - 打开 App 直接进入设置页（不再先看到展示页）
             - 设置页顶部「每日续火花」：开关、固定文案、好友多选
             - 打开抖音即发，每个好友每天最多一次
-            - 关键修复：RemoteKVStorage 在宿主进程只读，改用模块内 ContentProvider 桥写入会话列表
-            - 会话同步：每次抖音回到前台都重试抓取好友列表
+            - 会话列表优先显示抖音备注名，其次是昵称，避免只显示一串数字
+            - 会话列表通过模块内 ContentProvider 桥从宿主写入
             - 固定签名：与之前版本同签名，可直接覆盖安装
           files: DouyinEnhancer-spark.apk
           generate_release_notes: false
