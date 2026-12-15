@@ -182,8 +182,19 @@ internal object SparkImBridge {
 
         val contentClass = Class.forName(TEXT_CONTENT, false, cl())
         val content = contentClass.getDeclaredConstructor().newInstance()
-        contentClass.methods.firstOrNull { it.name == "setText" && it.parameterCount == 1 }
-            ?.invoke(content, text) ?: error("文本 setter 未找到")
+        val setText =
+            contentClass.methods.firstOrNull { it.name == "setText" && it.parameterCount == 1 }
+        if (setText != null) {
+            setText.invoke(content, text)
+        } else {
+            val textField = fieldsOf(contentClass).values.firstOrNull { f ->
+                f.type == String::class.java && f.name.lowercase().let {
+                    it == "text" || it == "mtext" || it == "content" || it.contains("text")
+                }
+            } ?: error("文本 setter 与文本字段均未找到")
+            textField.isAccessible = true
+            textField.set(content, text)
+        }
 
         val gsonClass = Class.forName(GSON_UTIL, false, cl())
         val gson = gsonClass.getDeclaredField("INSTANCE").get(null) ?: error("Gson 实例未找到")
