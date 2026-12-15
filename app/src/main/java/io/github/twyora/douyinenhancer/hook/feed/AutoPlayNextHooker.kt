@@ -17,16 +17,16 @@ import java.lang.reflect.Modifier
 import java.util.ArrayDeque
 import java.util.IdentityHashMap
 
-private const val SCROLL_DELAY_MS = 120L
-private const val MAX_VISITED = 6000
-private const val RECYCLER_VIEW_CLASS = "androidx.recyclerview.widget.RecyclerView"
+private const val SCROLL_DELAY_MS = 150L
+private const val MAX_VISITED = 8000
 
 /**
  * 当推荐流里的视频播放到结尾时，自动滑动到下一个视频，避免原地循环播放。
  *
  * 触发点复用 BaseListFragmentPanel.onVideoPlayerEvent 的 EVENT_PLAY_COMPLETED
- * （该事件已被 FeedReplayHooker 验证可靠）。播放完成后从 panel 实例里反射找到
- * 承载视频流的 RecyclerView，取当前可见位置并 smoothScrollToPosition(pos+1)。
+ * （该事件已被 FeedReplayHooker 验证可靠）。播放完成后从 panel 里找到界面根 View，
+ * 在其 View 树里定位 RecyclerView，然后 smoothScrollBy 一屏高度翻到下一项。
+ * 不依赖 LayoutManager / position，跨版本更稳定。
  */
 @HookOnMainProcess
 object AutoPlayNextHooker : DouyinBaseHooker() {
@@ -83,79 +83,78 @@ object AutoPlayNextHooker : DouyinBaseHooker() {
     }
 
     private fun scrollToNext(panel: Any) {
-        val recyclerView = findRecyclerView(panel)
+        val root = findRootView(panel)
+        if (root == null) {
+            YLog.warn("$TAG: root view not found from panel")
+            return
+        }
+
+        val recyclerView = findRecyclerView(root)
         if (recyclerView == null) {
-            YLog.warn("$TAG: RecyclerView not found from panel")
+            if (verbose) YLog.debug("$TAG: RecyclerView not found under root ${root.javaClass.simpleName}")
             return
         }
 
-        val layoutManager = invoke(recyclerView, "getLayoutManager")
-        if (layoutManager == null) {
-            YLog.warn("$TAG: LayoutManager not found from RecyclerView")
+        val height = recyclerView.height.takeIf { it > 0 } ?: root.height
+        if (height <= 0) {
+            YLog.warn("$TAG: RecyclerView height is 0, skip")
             return
         }
 
-        var position = (invoke(layoutManager, "findFirstVisibleItemPosition") as? Int) ?: -1
-        if (position < 0) {
-            position = (invoke(layoutManager, "findFirstCompletelyVisibleItemPosition") as? Int) ?: -1
-        }
-        if (position < 0) {
-            YLog.warn("$TAG: current position unknown")
-            return
-        }
-
-        val next = position + 1
-        val total = (invoke(layoutManager, "getItemCount") as? Int) ?: -1
-        if (total in 1..next) {
-            if (verbose) YLog.debug("$TAG: already at last item ($position/$total), stop")
-            return
-        }
-
-        invoke(recyclerView, "smoothScrollToPosition", next)
-        if (verbose) YLog.debug("$TAG: scrolled $position -> $next (total=$total)")
+        val before = recyclerView.scrollY
+        val invoked = invoke(recyclerView, "smoothScrollBy", 0, height)
+        if (verbose) YLog.debug("$TAG: smoothScrollBy(0,$height) on ${recyclerView.javaClass.name} (scrollY $before -> ${recyclerView.scrollY}, ret=$invoked)")
     }
 
-    private fun findRecyclerView(root: Any): View? {
+    private fun findRootView(panel: Any): View? {
         val seen = IdentityHashMap<Any, Boolean>()
-        val viewQueue = ArrayDeque<View>()
         val otherQueue = ArrayDeque<Any>()
-        root.let { if (it is View) viewQueue.add(it) else otherQueue.add(it) }
-
+        otherQueue.add(panel)
         var visited = 0
-        while (visited < MAX_VISITED && (!viewQueue.isEmpty() || !otherQueue.isEmpty())) {
-            val obj: Any
-            val isView: Boolean
-            if (!viewQueue.isEmpty()) {
-                obj = viewQueue.removeFirst()
-                isView = true
-            } else {
-                obj = otherQueue.removeFirst()
-                isView = false
-            }
+        while (visited < MAX_VISITED && !otherQueue.isEmpty()) {
+            val obj = otherQueue.removeFirst()
             if (seen.put(obj, true) != null) continue
             visited++
-
-            if (isView && isRecyclerView(obj as View)) return obj as View
-            if (obj is ViewGroup) {
-                for (i in 0 until obj.childCount) {
-                    val child = obj.getChildAt(i) ?: continue
-                    viewQueue.addLast(child)
-                }
+            if (obj is View) {
+                return runCatching { obj.rootView as? View }.getOrNull() ?: obj
             }
-
             for (field in allFields(obj.javaClass)) {
                 val value = runCatching { field.get(obj) }.getOrNull() ?: continue
                 if (shouldSkip(value) || value === obj) continue
-                if (value is View) viewQueue.addLast(value) else otherQueue.addLast(value)
+                otherQueue.addLast(value)
             }
             if (obj is Collection<*>) {
-                for (element in obj) {
-                    if (element == null || shouldSkip(element)) continue
-                    if (element is View) viewQueue.addLast(element) else otherQueue.addLast(element)
+                for (element in obj) if (element != null && !shouldSkip(element)) otherQueue.addLast(element)
+            }
+        }
+        return null
+    }
+
+    private fun findRecyclerView(root: View): View? {
+        val queue = ArrayDeque<View>()
+        queue.add(root)
+        var visited = 0
+        while (visited < MAX_VISITED && !queue.isEmpty()) {
+            val view = queue.removeFirst()
+            visited++
+            if (isRecyclerView(view)) return view
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) {
+                    val child = view.getChildAt(i) ?: continue
+                    queue.addLast(child)
                 }
             }
         }
         return null
+    }
+
+    private fun isRecyclerView(view: View): Boolean {
+        var node: Class<*>? = view.javaClass
+        while (node != null && node != Any::class.java) {
+            if (node.name.contains("RecyclerView")) return true
+            node = node.superclass
+        }
+        return false
     }
 
     private fun shouldSkip(value: Any): Boolean {
@@ -163,17 +162,7 @@ object AutoPlayNextHooker : DouyinBaseHooker() {
         val name = value.javaClass.name
         return name.startsWith("android.content.res.") ||
             name.contains("ClassLoader") ||
-            name == "android.app.Application" ||
-            name.startsWith("kotlin.") && !name.contains("Collection") && !name.contains("Array")
-    }
-
-    private fun isRecyclerView(view: View): Boolean {
-        var node: Class<*>? = view.javaClass
-        while (node != null && node != Any::class.java) {
-            if (node.name == RECYCLER_VIEW_CLASS) return true
-            node = node.superclass
-        }
-        return false
+            name == "android.app.Application"
     }
 
     private fun allFields(type: Class<*>): List<Field> {
