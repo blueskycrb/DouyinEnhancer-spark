@@ -8,7 +8,6 @@ object AppRoutes {
     data object Home : NavKey
 
     @Serializable
-    @Serializable
     sealed interface Settings : NavKey {
         @Serializable
         data object Main : Settings
