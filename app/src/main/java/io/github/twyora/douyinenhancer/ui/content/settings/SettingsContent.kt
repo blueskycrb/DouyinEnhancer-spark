@@ -21,6 +21,9 @@ fun SettingsContent(state: SettingsContentConfig, actions: SettingsContentAction
             DailySparkSection()
         }
         item {
+            AutoPlayNextSection()
+        }
+        item {
             SettingsContentSaveSection(state.saveState, actions.saveActions)
         }
         item {
