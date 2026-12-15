@@ -22,9 +22,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.twyora.douyinenhancer.bridge.SparkBridgeProvider
-import io.github.twyora.douyinenhancer.config.ConfigManager
 import io.github.twyora.douyinenhancer.ui.components.PreferenceCategory
 import io.github.twyora.douyinenhancer.ui.components.SwitchPreferenceItem
 import org.json.JSONArray
@@ -34,43 +32,48 @@ import java.util.Locale
 
 /**
  * 每日续火花设置：开关、固定文案、好友多选。
- * 好友列表由 hook 在打开抖音后写入 ConfigManager.dailySpark.contacts（跨进程）。
- * 这里在每次进入页面 / 页面 resume 时主动重读一次，避免跨进程写入不触发本进程 Flow。
+ * 所有配置与会话列表都存模块自己的 bridge SharedPreferences（可写、跨进程），
+ * 不再用 YukiHook 的 RemoteKVStorage（在宿主进程只读，配置保存会丢失）。
  */
 @Composable
 fun DailySparkSection(modifier: Modifier = Modifier) {
-    val cfg = ConfigManager.dailySpark
-    val enabled by cfg.enabled.observe().collectAsStateWithLifecycle(initialValue = false)
-    val message by cfg.message.observe().collectAsStateWithLifecycle(initialValue = cfg.message.value)
-    val selectedIds by cfg.selectedIds.observe().collectAsStateWithLifecycle(initialValue = cfg.selectedIds.value)
-
     val appContext = LocalContext.current.applicationContext
-    val bridgePrefs = remember {
+    val prefs = remember {
         appContext.getSharedPreferences(SparkBridgeProvider.PREFS_NAME, android.content.Context.MODE_PRIVATE)
     }
-    var contactsJson by remember { mutableStateOf(bridgePrefs.getString(SparkBridgeProvider.KEY_CONTACTS, "").orEmpty()) }
-    var contactsAt by remember { mutableStateOf(bridgePrefs.getLong(SparkBridgeProvider.KEY_CONTACTS_AT, 0L)) }
-    var sentDay by remember { mutableStateOf(bridgePrefs.getString(SparkBridgeProvider.KEY_SENT_DAY, "").orEmpty()) }
-    var sentIds by remember { mutableStateOf(bridgePrefs.getStringSet(SparkBridgeProvider.KEY_SENT_IDS, emptySet()).orEmpty()) }
-    var refreshTick by remember { mutableStateOf(0) }
 
-    fun reloadContacts() {
-        contactsJson = bridgePrefs.getString(SparkBridgeProvider.KEY_CONTACTS, "").orEmpty()
-        contactsAt = bridgePrefs.getLong(SparkBridgeProvider.KEY_CONTACTS_AT, 0L)
-        sentDay = bridgePrefs.getString(SparkBridgeProvider.KEY_SENT_DAY, "").orEmpty()
-        sentIds = bridgePrefs.getStringSet(SparkBridgeProvider.KEY_SENT_IDS, emptySet()).orEmpty()
+    var enabled by remember { mutableStateOf(prefs.getBoolean(SparkBridgeProvider.KEY_ENABLED, false)) }
+    var message by remember { mutableStateOf(prefs.getString(SparkBridgeProvider.KEY_MESSAGE, "续火花～").orEmpty()) }
+    var selectedIds by remember {
+        mutableStateOf(prefs.getStringSet(SparkBridgeProvider.KEY_SELECTED, emptySet()).orEmpty())
+    }
+    var contactsJson by remember { mutableStateOf(prefs.getString(SparkBridgeProvider.KEY_CONTACTS, "").orEmpty()) }
+    var contactsAt by remember { mutableStateOf(prefs.getLong(SparkBridgeProvider.KEY_CONTACTS_AT, 0L)) }
+    var sentDay by remember { mutableStateOf(prefs.getString(SparkBridgeProvider.KEY_SENT_DAY, "").orEmpty()) }
+    var sentIds by remember { mutableStateOf(prefs.getStringSet(SparkBridgeProvider.KEY_SENT_IDS, emptySet()).orEmpty()) }
+    var draftMessage by remember { mutableStateOf(message) }
+
+    fun reload() {
+        enabled = prefs.getBoolean(SparkBridgeProvider.KEY_ENABLED, false)
+        message = prefs.getString(SparkBridgeProvider.KEY_MESSAGE, "续火花～").orEmpty()
+        selectedIds = prefs.getStringSet(SparkBridgeProvider.KEY_SELECTED, emptySet()).orEmpty()
+        contactsJson = prefs.getString(SparkBridgeProvider.KEY_CONTACTS, "").orEmpty()
+        contactsAt = prefs.getLong(SparkBridgeProvider.KEY_CONTACTS_AT, 0L)
+        sentDay = prefs.getString(SparkBridgeProvider.KEY_SENT_DAY, "").orEmpty()
+        sentIds = prefs.getStringSet(SparkBridgeProvider.KEY_SENT_IDS, emptySet()).orEmpty()
+        draftMessage = message
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) reloadContacts()
+            if (event == Lifecycle.Event.ON_RESUME) reload()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val contacts = remember(contactsJson, refreshTick) {
+    val contacts = remember(contactsJson) {
         val rows = mutableListOf<Pair<String, String>>()
         runCatching {
             val arr = JSONArray(contactsJson)
@@ -92,8 +95,9 @@ fun DailySparkSection(modifier: Modifier = Modifier) {
             title = "打开抖音时自动续火花",
             summary = "每次打开抖音给选中的好友各发一条，每个好友每天最多一次",
             checked = enabled
-        ) {
-            cfg.enabled.value = it
+        ) { on ->
+            enabled = on
+            prefs.edit().putBoolean(SparkBridgeProvider.KEY_ENABLED, on).apply()
         }
 
         Text(
@@ -101,7 +105,6 @@ fun DailySparkSection(modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(top = 12.dp)
         )
-        var draftMessage by remember(message) { mutableStateOf(message) }
         OutlinedTextField(
             value = draftMessage,
             onValueChange = { draftMessage = it },
@@ -111,15 +114,14 @@ fun DailySparkSection(modifier: Modifier = Modifier) {
         )
         Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
             TextButton(onClick = {
-                cfg.message.value = draftMessage.ifBlank { "续火花～" }
-                reloadContacts()
+                val value = draftMessage.ifBlank { "续火花～" }
+                message = value
+                prefs.edit().putString(SparkBridgeProvider.KEY_MESSAGE, value).apply()
+                reload()
             }) {
                 Text("保存文案")
             }
-            TextButton(onClick = {
-                reloadContacts()
-                refreshTick++
-            }) {
+            TextButton(onClick = { reload() }) {
                 Text("刷新好友列表")
             }
         }
@@ -149,7 +151,8 @@ fun DailySparkSection(modifier: Modifier = Modifier) {
                             checked = id in selectedIds,
                             onCheckedChange = { checked ->
                                 val next = if (checked) selectedIds + id else selectedIds - id
-                                cfg.selectedIds.value = next
+                                selectedIds = next
+                                prefs.edit().putStringSet(SparkBridgeProvider.KEY_SELECTED, next).apply()
                             }
                         )
                         Text(

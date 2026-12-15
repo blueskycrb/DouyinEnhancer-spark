@@ -57,6 +57,26 @@ class SparkBridgeProvider : ContentProvider() {
                 }
             }
 
+            METHOD_PUT_CONFIG -> {
+                val p = prefs(ctx)
+                p.edit()
+                    .putBoolean(KEY_ENABLED, extras?.getBoolean(KEY_ENABLED) == true)
+                    .putString(KEY_MESSAGE, extras?.getString(KEY_MESSAGE).orEmpty())
+                    .putStringSet(KEY_SELECTED, extras?.getStringArrayList(KEY_SELECTED)?.toSet().orEmpty())
+                    .apply()
+                Bundle().apply { putBoolean(KEY_OK, true) }
+            }
+
+            METHOD_GET_CONFIG -> {
+                val p = prefs(ctx)
+                Bundle().apply {
+                    putBoolean(KEY_OK, true)
+                    putBoolean(KEY_ENABLED, p.getBoolean(KEY_ENABLED, false))
+                    putString(KEY_MESSAGE, p.getString(KEY_MESSAGE, "续火花～").orEmpty())
+                    putStringArrayList(KEY_SELECTED, ArrayList(p.getStringSet(KEY_SELECTED, emptySet()).orEmpty()))
+                }
+            }
+
             else -> Bundle().apply { putBoolean(KEY_OK, false) }
         }
     }
@@ -76,12 +96,17 @@ class SparkBridgeProvider : ContentProvider() {
         const val METHOD_GET = "getContacts"
         const val METHOD_PUT_SENT = "putSent"
         const val METHOD_GET_SENT = "getSent"
+        const val METHOD_PUT_CONFIG = "putConfig"
+        const val METHOD_GET_CONFIG = "getConfig"
 
         const val KEY_OK = "ok"
         const val KEY_JSON = "json"
         const val KEY_AT = "at"
         const val KEY_DAY = "day"
         const val KEY_IDS = "ids"
+        const val KEY_ENABLED = "enabled"
+        const val KEY_MESSAGE = "message"
+        const val KEY_SELECTED = "selected"
 
         const val KEY_CONTACTS = "contacts"
         const val KEY_CONTACTS_AT = "contactsAt"

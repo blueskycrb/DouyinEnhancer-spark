@@ -52,6 +52,22 @@ internal object SparkBridgeClient {
         SentState("", emptySet())
     }
 
+    data class SparkConfig(val enabled: Boolean, val message: String, val selected: Set<String>)
+
+    fun getConfig(context: Context): SparkConfig = runCatching {
+        wakeModuleApp(context)
+        val result = context.contentResolver
+            .call(SparkBridgeProvider.URI, SparkBridgeProvider.METHOD_GET_CONFIG, null, null)
+        SparkConfig(
+            result?.getBoolean(SparkBridgeProvider.KEY_ENABLED) == true,
+            result?.getString(SparkBridgeProvider.KEY_MESSAGE).orEmpty().ifBlank { "续火花～" },
+            result?.getStringArrayList(SparkBridgeProvider.KEY_SELECTED)?.toSet().orEmpty(),
+        )
+    }.getOrElse {
+        YLog.warn("$TAG: getConfig failed: ${it.message}")
+        SparkConfig(false, "续火花～", emptySet())
+    }
+
     fun putSent(context: Context, day: String, ids: Set<String>): Boolean = runCatching {
         wakeModuleApp(context)
         val bundle = Bundle().apply {

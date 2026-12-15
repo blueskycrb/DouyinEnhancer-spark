@@ -68,7 +68,7 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: spark-v9-4
+          tag_name: spark-v9-5
           name: "抖柚 + 每日续火花（合并版·新增自动播放下一个）"
           body: |
             在 DouyinEnhancer 中合并「打开抖音时每日续火花」并新增自动播放下一视频：

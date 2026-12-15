@@ -32,7 +32,7 @@ object DailySparkHooker : DouyinBaseHooker() {
     }
 
     private fun runAsync() {
-        Thread({ runOnce(send = ConfigManager.dailySpark.enabled.value) }, "daily-spark")
+        Thread({ runOnce() }, "daily-spark")
             .apply { isDaemon = true }.start()
     }
 
@@ -57,9 +57,12 @@ object DailySparkHooker : DouyinBaseHooker() {
 
     private fun dayNow(): String = dayFormat.format(Date())
 
-    private fun runOnce(send: Boolean) {
+    private fun runOnce() {
         runCatching {
             Thread.sleep(START_DELAY_MS)
+
+            val appContext = SparkImBridge.hostContext()
+            val config = SparkBridgeClient.getConfig(appContext)
 
             var contacts = SparkImBridge.loadContacts()
             var attempt = 0
@@ -77,13 +80,11 @@ object DailySparkHooker : DouyinBaseHooker() {
                 return
             }
 
-            val cfg = ConfigManager.dailySpark
             val today = dayNow()
-            val appContext = SparkImBridge.hostContext()
             val contactsJson = org.json.JSONArray().apply { rows.forEach { put(it) } }.toString()
             SparkBridgeClient.putContacts(appContext, contactsJson)
 
-            if (!send) {
+            if (!config.enabled) {
                 YLog.info("$TAG: 会话列表已同步 ${rows.size} 条；自动发送未开启，本轮不发")
                 return
             }
@@ -94,8 +95,8 @@ object DailySparkHooker : DouyinBaseHooker() {
                 sentState = SparkBridgeClient.SentState(today, emptySet())
             }
             val already = sentState.ids
-            val selected = cfg.selectedIds.value
-            val text = cfg.message.value.ifBlank { "续火花～" }
+            val selected = config.selected
+            val text = config.message
             if (selected.isEmpty()) {
                 YLog.info("$TAG: 未选择好友，跳过")
                 return
