@@ -61,16 +61,15 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: spark-v4
-          name: "抖柚 + 每日续火花（合并版·签名固定+hook加固）"
+          tag_name: spark-v5
+          name: "抖柚 + 每日续火花（合并版·会话写入修复+直达设置）"
           body: |
             在 DouyinEnhancer 中合并「打开抖音时每日续火花」：
+            - 打开 App 直接进入设置页（不再先看到展示页）
             - 设置页顶部「每日续火花」：开关、固定文案、好友多选
             - 打开抖音即发，每个好友每天最多一次
-            - 关键修复：固定签名（此后版本可直接覆盖安装，LSPosed 状态不再丢失）
-            - hook 加固：单个 hooker 加载失败不再拖垮其他功能
+            - 关键修复：开启 YukiHook dataChannel，hook 侧抓到的会话列表能真正写入配置
             - 会话同步：每次抖音回到前台都重试抓取好友列表
-            - 设置页 resume/点刷新按钮主动重读好友列表
-            - 已移除进入设置页的仓库地址验证弹窗
+            - 固定签名：与 v4 同签名，可直接覆盖安装
           files: DouyinEnhancer-spark.apk
           generate_release_notes: false

@@ -167,7 +167,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             ) {
-                val backstack = rememberNavBackStack(AppRoutes.Home)
+                val backstack = rememberNavBackStack(AppRoutes.Settings.Main)
 
                 val snackbarHostState = remember {
                     SnackbarHostState()

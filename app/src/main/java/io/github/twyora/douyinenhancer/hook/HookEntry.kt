@@ -28,7 +28,7 @@ object HookEntry : YukiHookXposedModule {
             recording = false
         }
         debug = BuildConfig.DEBUG
-        dataChannel = false
+        dataChannel = true
     }
 
     override fun onHook() = encase {
