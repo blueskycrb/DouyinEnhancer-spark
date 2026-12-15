@@ -3,6 +3,7 @@ package io.github.twyora.douyinenhancer.config
 import android.content.Context
 import io.github.twyora.douyinenhancer.config.kvstorage.IKVStorage
 import io.github.twyora.douyinenhancer.config.kvstorage.TransientKVStorage
+import io.github.twyora.douyinenhancer.config.provider.DailySparkConfigProvider
 import io.github.twyora.douyinenhancer.config.provider.FeedConfigProvider
 import io.github.twyora.douyinenhancer.config.provider.HideHomeTopCornerEntranceConfigProvider
 import io.github.twyora.douyinenhancer.config.provider.HomeTabBlockConfigProvider
@@ -40,6 +41,10 @@ object ConfigManager {
 
     val misc by lazy {
         MiscConfigProvider(settingsStorage)
+    }
+
+    val dailySpark by lazy {
+        DailySparkConfigProvider(settingsStorage)
     }
 
     val feed by lazy {

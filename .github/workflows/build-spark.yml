@@ -1,0 +1,71 @@
+name: build-spark
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-spark
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Generate signing keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore "$GITHUB_WORKSPACE/keystore.jks" \
+            -storepass spark123456 -keypass spark123456 \
+            -alias key0 -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=DouyinEnhancerSpark, OU=Spark, O=WorkBuddy, L=NA, ST=NA, C=CN"
+
+      - name: Build App Release
+        run: bash ./gradlew :app:assembleAppRelease --no-daemon --console=plain
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/keystore.jks
+          KEYSTORE_PASSWORD: spark123456
+          KEY_ALIAS: key0
+          KEY_PASSWORD: spark123456
+
+      - name: Collect APK
+        id: apk
+        run: |
+          SRC=$(find app/build/outputs/apk -name '*.apk' -type f | head -1)
+          if [ -z "$SRC" ]; then echo "no apk"; exit 1; fi
+          cp "$SRC" DouyinEnhancer-spark.apk
+          echo "path=DouyinEnhancer-spark.apk" >> "$GITHUB_OUTPUT"
+          ls -lh DouyinEnhancer-spark.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DouyinEnhancer-spark
+          path: DouyinEnhancer-spark.apk
+          retention-days: 90
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: spark-v1
+          name: "抖柚 + 每日续火花（合并版）"
+          body: |
+            在 DouyinEnhancer 中合并「打开抖音时每日续火花」：
+            - 设置页底部「每日续火花」：开关、固定文案、好友多选
+            - 打开抖音即发，每个好友每天最多一次
+            - 自签名构建，覆盖安装需与本机版本签名一致；如不一致请先卸载
+          files: DouyinEnhancer-spark.apk
+          generate_release_notes: false

@@ -18,6 +18,9 @@ import io.github.twyora.douyinenhancer.ui.components.SwitchPreferenceItem
 fun SettingsContent(state: SettingsContentConfig, actions: SettingsContentActions, modifier: Modifier = Modifier) {
     LazyColumn(modifier) {
         item {
+            DailySparkSection()
+        }
+        item {
             SettingsContentSaveSection(state.saveState, actions.saveActions)
         }
         item {

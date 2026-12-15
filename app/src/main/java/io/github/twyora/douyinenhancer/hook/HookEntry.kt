@@ -9,6 +9,7 @@ import io.github.twyora.douyinenhancer.BuildConfig
 import io.github.twyora.douyinenhancer.bridge.ModuleApp
 import io.github.twyora.douyinenhancer.config.ConfigManager
 import io.github.twyora.douyinenhancer.config.kvstorage.RemoteKVStorage
+import io.github.twyora.douyinenhancer.hook.spark.SparkImBridge
 import io.github.twyora.douyinenhancer.utils.MimeTypeDetector
 
 @YukiHookLibXposedEntry(
@@ -35,6 +36,7 @@ object HookEntry : YukiHookXposedModule {
                 withApplicationReady { application ->
                     ModuleApp.init(this@withProcess)
                     ConfigManager.init(application, RemoteKVStorage.Companion)
+                    SparkImBridge.init(application)
                     MimeTypeDetector.init(this@withProcess.module.javaClass.classLoader)
                     // load cached HookInfo and run hooks when app context is available
                     DouyinPackage.init(application.classLoader, application)
