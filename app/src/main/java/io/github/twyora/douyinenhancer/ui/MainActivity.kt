@@ -55,10 +55,6 @@ import com.highcapable.yukihookapi.hook.log.YLog
 import io.github.twyora.douyinenhancer.BuildConfig
 import io.github.twyora.douyinenhancer.R
 import io.github.twyora.douyinenhancer.config.ConfigManager
-import io.github.twyora.douyinenhancer.ui.content.attest.VerifyDialogContent
-import io.github.twyora.douyinenhancer.ui.content.attest.VerifyDialogUiActions
-import io.github.twyora.douyinenhancer.ui.content.attest.VerifyDialogViewModel
-import io.github.twyora.douyinenhancer.ui.content.attest.VerifyDialogViewModelFactory
 import io.github.twyora.douyinenhancer.ui.content.home.HomeContent
 import io.github.twyora.douyinenhancer.ui.content.home.HomeContentUiActions
 import io.github.twyora.douyinenhancer.ui.content.home.HomeContentViewModel
@@ -115,8 +111,6 @@ class MainActivity : ComponentActivity() {
         replay = 1,
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
-
-    private var pendingNavKey: NavKey? = null
 
     private val uriDeepLinkMatchers = listOf(
         UriDeepLinkMatcher(
@@ -193,28 +187,12 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val langCode = LocalConfiguration.current.locales[0].language
-                LaunchedEffect(langCode) {
+                LaunchedEffect(Unit) {
                     navFlow.collect { navKey ->
                         if (backstack.lastOrNull() == navKey) {
                             return@collect
                         }
-
-                        val shouldVerify = !(
-                            BuildConfig.DEBUG ||
-                                (langCode != Locale.CHINESE.language) ||
-                                ConfigManager.module.lastVerifiedVersion.value == BuildConfig.VERSION_CODE
-                            )
-
-                        val target = if (navKey is AppRoutes.Settings && shouldVerify) {
-                            YLog.info("verification required, redirecting for verification")
-
-                            pendingNavKey = navKey
-                            AppRoutes.Verification
-                        } else {
-                            navKey
-                        }
-                        backstack.add(target)
+                        backstack.add(navKey)
                         navFlow.resetReplayCache()
                     }
                 }
@@ -272,37 +250,6 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 }
-                            }
-
-                            AppRoutes.Verification -> NavEntry(
-                                key,
-                                metadata = DialogSceneStrategy.dialog() +
-                                    NavDisplay.transitionSpec {
-                                        fadeIn(tween(220)) togetherWith ExitTransition.None
-                                    } +
-                                    NavDisplay.popTransitionSpec {
-                                        EnterTransition.None togetherWith fadeOut(tween(220))
-                                    }
-                            ) {
-                                VerifyDialogScreen(
-                                    onVerified = {
-                                        pendingNavKey?.let {
-                                            pendingNavKey = null
-                                            lifecycleScope.launch(Dispatchers.IO) {
-                                                ConfigManager.module.lastVerifiedVersion.value = BuildConfig.VERSION_CODE
-                                                withContext(Dispatchers.Main) {
-                                                    backstack.remove(AppRoutes.Verification)
-                                                    navFlow.tryEmit(it)
-                                                }
-                                            }
-                                        }
-                                    },
-                                    onDismiss = {
-                                        pendingNavKey = null
-                                        backstack.remove(AppRoutes.Verification)
-                                    },
-                                    onShowSnackbar = onShowSnackbar
-                                )
                             }
 
                             else -> NavEntry(key) {
@@ -916,66 +863,6 @@ class MainActivity : ComponentActivity() {
             config = config,
             actions = actions,
             modifier = modifier.padding(innerPadding)
-        )
-    }
-
-    @Composable
-    private fun VerifyDialogScreen(
-        modifier: Modifier = Modifier,
-        onVerified: () -> Unit,
-        onDismiss: () -> Unit,
-        onShowSnackbar: (SnackEvent) -> Unit
-    ) {
-        val currLocalResources = LocalResources.current
-        val vm: VerifyDialogViewModel = viewModel(
-            factory = VerifyDialogViewModelFactory(
-                currLocalResources.getStringArray(R.array.valid_verification_urls)
-            )
-        )
-        val uiState by vm.uiState.collectAsStateWithLifecycle()
-
-        LaunchedEffect(Unit) {
-            vm.triggerVerifySuccess.collect {
-                onVerified()
-            }
-        }
-
-        LaunchedEffect(Unit) {
-            vm.triggerVerifyFailure.collect {
-                vm.setSupportingText(currLocalResources.getString(R.string.verify_toast_failure))
-            }
-        }
-
-        LaunchedEffect(Unit) {
-            vm.triggerVerifyCancel.collect {
-                onDismiss()
-            }
-        }
-
-        LaunchedEffect(Unit) {
-            vm.snackFlow.conflate().collect { event ->
-                onShowSnackbar(event)
-            }
-        }
-
-        val actions = remember {
-            VerifyDialogUiActions(
-                onInputUrlChange = {
-                    vm.onInputTextChanged(it)
-                },
-                onConfirm = {
-                    vm.onConfirm(it)
-                },
-                onCancel = {
-                    vm.onCancel()
-                }
-            )
-        }
-
-        VerifyDialogContent(
-            state = uiState,
-            actions = actions,
-            modifier = modifier
         )
     }
 

@@ -60,12 +60,13 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: spark-v1
-          name: "抖柚 + 每日续火花（合并版）"
+          tag_name: spark-v2
+          name: "抖柚 + 每日续火花（合并版·免验证）"
           body: |
             在 DouyinEnhancer 中合并「打开抖音时每日续火花」：
-            - 设置页底部「每日续火花」：开关、固定文案、好友多选
+            - 设置页顶部「每日续火花」：开关、固定文案、好友多选
             - 打开抖音即发，每个好友每天最多一次
+            - 已移除进入设置页的仓库地址验证弹窗
             - 自签名构建，覆盖安装需与本机版本签名一致；如不一致请先卸载
           files: DouyinEnhancer-spark.apk
           generate_release_notes: false
