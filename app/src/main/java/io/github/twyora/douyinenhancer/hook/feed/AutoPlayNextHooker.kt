@@ -41,9 +41,11 @@ object AutoPlayNextHooker : DouyinBaseHooker() {
             return
         }
 
-        installAutoPlayNextHook().onFailure { throwable ->
-            YLog.error("$TAG: failed to install auto play next hook", throwable)
-        }
+        installAutoPlayNextHook()
+            .onSuccess { YLog.info("$TAG: installed auto play next hook") }
+            .onFailure { throwable ->
+                YLog.error("$TAG: failed to install auto play next hook", throwable)
+            }
     }
 
     private fun installAutoPlayNextHook(): Result<YukiHookCreator.MemberHooker<*>.Handle> = runCatching {
