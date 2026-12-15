@@ -47,8 +47,15 @@ jobs:
       - name: Collect APK
         id: apk
         run: |
-          SRC=$(find app/build/outputs/apk -name '*.apk' -type f | head -1)
+          SRC=$(find app/build/outputs/apk -name '*universal*.apk' -type f | head -1)
+          if [ -z "$SRC" ]; then
+            SRC=$(find app/build/outputs/apk -name '*arm64-v8a*.apk' -type f | head -1)
+          fi
+          if [ -z "$SRC" ]; then
+            SRC=$(find app/build/outputs/apk -name '*.apk' -type f | head -1)
+          fi
           if [ -z "$SRC" ]; then echo "no apk"; exit 1; fi
+          echo "selected APK: $SRC"
           cp "$SRC" DouyinEnhancer-spark.apk
           echo "path=DouyinEnhancer-spark.apk" >> "$GITHUB_OUTPUT"
           ls -lh DouyinEnhancer-spark.apk
@@ -61,7 +68,7 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: spark-v9-3
+          tag_name: spark-v9-4
           name: "抖柚 + 每日续火花（合并版·新增自动播放下一个）"
           body: |
             在 DouyinEnhancer 中合并「打开抖音时每日续火花」并新增自动播放下一视频：
