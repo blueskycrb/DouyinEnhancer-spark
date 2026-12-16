@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import io.github.twyora.douyinenhancer.bridge.ConfigBridgeProvider
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,9 +18,10 @@ import kotlinx.coroutines.flow.map
  * 通过 ConfigBridgeProvider 把配置存进模块 App 的可写 SharedPreferences。
  * 同进程 contentResolver.call 直接命中 provider，跨进程走 Binder；两进程看到同一份数据。
  *
- * 宿主进程冷启动时模块 App 可能已被系统回收，provider 第一次调用会失败。
- * 这里对读结果做内存快照缓存，并在 HookEntry 启动阶段通过 prewarm 唤醒模块 App 重试，
- * 避免一次失败就把所有开关读成默认 false 导致 hook 全部跳过（表现为偶发不生效）。
+ * 宿主进程冷启动时模块 App 可能已被系统回收 / 被 MIUI 禁止自启动唤醒，provider 调用会失败。
+ * 这里做三层兜底：内存快照缓存 -> 宿主应用私有目录磁盘快照 -> 默认值。
+ * 磁盘快照会在每次成功读到 provider 时刷新，所以配置改完后只要成功进过一次抖音，
+ * 之后模块 App 被系统杀掉也不影响冷启动读取，不会再把开关误读成默认 false 跳过全部 hook。
  */
 class BridgeKVStorage(
     override val name: String,
@@ -33,6 +35,45 @@ class BridgeKVStorage(
         return true
     }
 
+    internal fun seedFromDiskCache(): Boolean {
+        val disk = readDiskCache() ?: return false
+        snapshotCache[name] = disk
+        return true
+    }
+
+    private fun cacheFile(): File {
+        val app = context.applicationContext ?: context
+        return File(File(app.noBackupFilesDir, CACHE_DIR_NAME), "$name.bin")
+    }
+
+    private fun writeDiskCache(bytes: ByteArray) {
+        try {
+            val file = cacheFile()
+            val parent = file.parentFile
+            if (parent != null && !parent.exists()) parent.mkdirs()
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            tmp.writeBytes(bytes)
+            if (!tmp.renameTo(file)) {
+                file.writeBytes(bytes)
+                tmp.delete()
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "write disk cache failed for $name: ${t.message}")
+        }
+    }
+
+    private fun readDiskCache(): Map<String, Any>? {
+        return try {
+            val file = cacheFile()
+            if (!file.isFile) return null
+            val bytes = file.readBytes()
+            if (bytes.isEmpty()) emptyMap() else bytes.decodeAsKVMap()
+        } catch (t: Throwable) {
+            Log.w(TAG, "read disk cache failed for $name: ${t.message}")
+            null
+        }
+    }
+
     private fun fetchFromProvider(): Map<String, Any>? {
         val bytes = try {
             val result = context.contentResolver.call(
@@ -44,15 +85,16 @@ class BridgeKVStorage(
             if (!result.getBoolean(ConfigBridgeProvider.KEY_OK, false)) return null
             result.getByteArray(ConfigBridgeProvider.KEY_DATA) ?: ByteArray(0)
         } catch (t: Throwable) {
-            Log.w(TAG, "read failed for $name: ${t.message}")
             return null
         }
-        return try {
+        val map = try {
             if (bytes.isEmpty()) emptyMap() else bytes.decodeAsKVMap()
         } catch (t: Throwable) {
             Log.w(TAG, "decode failed for $name: ${t.message}")
-            emptyMap()
+            return null
         }
+        writeDiskCache(bytes)
+        return map
     }
 
     private fun loadAll(): Map<String, Any> {
@@ -63,10 +105,16 @@ class BridgeKVStorage(
         }
         val cached = snapshotCache[name]
         if (cached != null) {
-            Log.w(TAG, "provider unavailable for $name, use cached snapshot (${cached.size} keys)")
+            Log.w(TAG, "provider unavailable for $name, use memory snapshot (${cached.size} keys)")
             return cached
         }
-        Log.w(TAG, "provider unavailable for $name and no cached snapshot")
+        val disk = readDiskCache()
+        if (disk != null) {
+            snapshotCache[name] = disk
+            Log.w(TAG, "provider unavailable for $name, use disk snapshot (${disk.size} keys)")
+            return disk
+        }
+        Log.w(TAG, "provider unavailable for $name and no snapshot")
         return emptyMap()
     }
 
@@ -92,6 +140,7 @@ class BridgeKVStorage(
             }
             if (ok) {
                 snapshotCache[name] = map
+                writeDiskCache(bytes)
                 return true
             }
             if (attempt + 1 < SAVE_ATTEMPTS) {
@@ -144,6 +193,7 @@ class BridgeKVStorage(
         }
         if (ok) {
             snapshotCache[name] = emptyMap()
+            runCatching { cacheFile().delete() }
             keyFlows.values.forEach { it.tryEmit(null) }
         }
     }
@@ -164,8 +214,9 @@ class BridgeKVStorage(
         private const val TAG = "DyEnhConfigBridge"
         private const val MODULE_PACKAGE = "io.github.twyora.douyinenhancer"
         private const val WAKE_ACTION = "io.github.twyora.douyinenhancer.spark.WAKE"
-        private const val PREWARM_ATTEMPTS = 15
-        private const val PREWARM_INTERVAL_MS = 200L
+        private const val CACHE_DIR_NAME = ".dyenhancer_bridge_cache"
+        private const val PREWARM_ATTEMPTS = 6
+        private const val PREWARM_INTERVAL_MS = 150L
         private const val SAVE_ATTEMPTS = 3
         private const val SAVE_RETRY_DELAY_MS = 200L
 
@@ -220,8 +271,13 @@ class BridgeKVStorage(
                     return true
                 }
             }
-            Log.w(TAG, "config bridge unavailable after $PREWARM_ATTEMPTS attempts")
-            return false
+            var seeded = 0
+            for (name in names) {
+                if (BridgeKVStorage(name, app).seedFromDiskCache()) seeded++
+            }
+            prewarmed = true
+            Log.w(TAG, "config bridge unavailable, loaded $seeded/${names.size} storage(s) from disk snapshot")
+            return seeded > 0
         }
 
         override fun open(context: Context, name: String): IKVStorage = BridgeKVStorage(name, context.applicationContext)
