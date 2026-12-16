@@ -26,7 +26,7 @@
     <string name="pref_feed_disable_double_tap_digg_title">禁用双击点赞</string>
     <string name="pref_feed_disable_double_tap_digg_summary">阻止内容流中双击触发点赞操作</string>
     <string name="pref_feed_double_tap_open_comment_title">双击打开评论区</string>
-    <string name="pref_feed_double_tap_open_comment_summary">在内容流中双击额外触发打开评论区操作</string>
+    <string name="pref_feed_double_tap_open_comment_summary">在内容流中双击打开评论区，替代原有双击点赞（不会触发点赞和爱心动画）</string>
     <string name="recommended_feed_filter_dialog_title">推荐流过滤器</string>
     <string name="pref_feed_bypass_listen_aweme_restriction_title">解除听抖音限制</string>
     <string name="pref_feed_bypass_listen_aweme_restriction_summary">进入听抖音模式时不再进行音频版权校验</string>

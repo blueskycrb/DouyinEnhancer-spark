@@ -39,13 +39,11 @@ object FeedDoubleTapOpenCommentHooker : DouyinBaseHooker() {
         }.resolveMethod(
             douyin.baseListFragmentPanel.handleDoubleClick()
         ).intercept {
-            val result = proceed()
-
             val aweme = instance.invokeMethod(
                 douyin.baseListFragmentPanel.getCurrentAweme()
             ) ?: run {
                 YLog.error("$TAG: current aweme is null")
-                return@intercept result
+                return@intercept null
             }
 
             val openCommentPanelEvent = douyin.videoEvent.selfClass?.createInstance(
@@ -53,7 +51,7 @@ object FeedDoubleTapOpenCommentHooker : DouyinBaseHooker() {
                 aweme
             ) ?: run {
                 YLog.error("$TAG: unable to build open-comment-panel event")
-                return@intercept result
+                return@intercept null
             }
 
             instance.invokeMethodOnly(
@@ -68,7 +66,7 @@ object FeedDoubleTapOpenCommentHooker : DouyinBaseHooker() {
                 }
             }
 
-            result
+            null
         }.apply {
             onCallbackFailure { _, throwable ->
                 YLog.error("$TAG: failed to dispatch open-comment-panel event for current aweme", throwable)

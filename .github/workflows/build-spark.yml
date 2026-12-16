@@ -68,15 +68,15 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: spark-v10
-          name: "抖柚 + 每日续火花（合并版·新增自动播放下一个）"
+          tag_name: spark-v11
+          name: "抖柚 + 每日续火花（合并版·修复双击评论触发点赞）"
           body: |
-            在 DouyinEnhancer 中合并「打开抖音时每日续火花」并新增自动播放下一视频：
-            - 打开 App 直接进入设置页（不再先看到展示页）
+            在 DouyinEnhancer 中合并「打开抖音时每日续火花」，并修复双击打开评论区仍触发点赞的问题：
+            - 修复「双击打开评论区」：跳过原版双击点赞逻辑，不再弹爱心/不给对方点赞，只打开评论区
             - 设置页顶部「每日续火花」：开关、固定文案、好友多选（显示备注名）
             - 打开抖音即发，每个好友每天最多一次
-            - 新增「自动播放下一个」：视频播放到结尾后自动滑到下一个，不再原地循环
-            - 会话列表通过模块内 ContentProvider 桥从宿主写入
+            - 「自动播放下一个」：视频播放到结尾后自动滑到下一个，不再原地循环
+            - 所有配置通过 ConfigBridgeProvider 持久化，重启不丢失
             - 固定签名：与之前版本同签名，可直接覆盖安装
           files: DouyinEnhancer-spark.apk
           generate_release_notes: false
