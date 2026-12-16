@@ -30,7 +30,7 @@ class BridgeKVStorage(
     private val keyFlows = mutableMapOf<String, MutableStateFlow<Any?>>()
 
     internal fun refreshFromProvider(): Boolean {
-        val remote = fetchFromProvider() ?: return false
+        val remote = fetchFromProvider(force = true) ?: return false
         snapshotCache[name] = remote
         return true
     }
@@ -74,17 +74,26 @@ class BridgeKVStorage(
         }
     }
 
-    private fun fetchFromProvider(): Map<String, Any>? {
+    private fun fetchFromProvider(force: Boolean): Map<String, Any>? {
+        val now = System.currentTimeMillis()
+        if (!force && now < providerRetryAfterMs) return null
         val bytes = try {
             val result = context.contentResolver.call(
                 ConfigBridgeProvider.URI,
                 ConfigBridgeProvider.METHOD_GET,
                 name,
                 null,
-            ) ?: return null
-            if (!result.getBoolean(ConfigBridgeProvider.KEY_OK, false)) return null
+            ) ?: run {
+                providerRetryAfterMs = now + PROVIDER_RETRY_COOLDOWN_MS
+                return null
+            }
+            if (!result.getBoolean(ConfigBridgeProvider.KEY_OK, false)) {
+                providerRetryAfterMs = now + PROVIDER_RETRY_COOLDOWN_MS
+                return null
+            }
             result.getByteArray(ConfigBridgeProvider.KEY_DATA) ?: ByteArray(0)
         } catch (t: Throwable) {
+            providerRetryAfterMs = now + PROVIDER_RETRY_COOLDOWN_MS
             return null
         }
         val map = try {
@@ -93,28 +102,29 @@ class BridgeKVStorage(
             Log.w(TAG, "decode failed for $name: ${t.message}")
             return null
         }
+        providerRetryAfterMs = 0L
         writeDiskCache(bytes)
         return map
     }
 
     private fun loadAll(): Map<String, Any> {
-        val remote = fetchFromProvider()
+        val remote = fetchFromProvider(force = false)
         if (remote != null) {
             snapshotCache[name] = remote
             return remote
         }
         val cached = snapshotCache[name]
         if (cached != null) {
-            Log.w(TAG, "provider unavailable for $name, use memory snapshot (${cached.size} keys)")
+            logFallback("provider unavailable for $name, use memory snapshot (${cached.size} keys)")
             return cached
         }
         val disk = readDiskCache()
         if (disk != null) {
             snapshotCache[name] = disk
-            Log.w(TAG, "provider unavailable for $name, use disk snapshot (${disk.size} keys)")
+            logFallback("provider unavailable for $name, use disk snapshot (${disk.size} keys)")
             return disk
         }
-        Log.w(TAG, "provider unavailable for $name and no snapshot")
+        logFallback("provider unavailable for $name and no snapshot")
         return emptyMap()
     }
 
@@ -217,6 +227,8 @@ class BridgeKVStorage(
         private const val CACHE_DIR_NAME = ".dyenhancer_bridge_cache"
         private const val PREWARM_ATTEMPTS = 6
         private const val PREWARM_INTERVAL_MS = 150L
+        private const val PROVIDER_RETRY_COOLDOWN_MS = 10_000L
+        private const val FALLBACK_LOG_INTERVAL_MS = 5_000L
         private const val SAVE_ATTEMPTS = 3
         private const val SAVE_RETRY_DELAY_MS = 200L
 
@@ -224,6 +236,20 @@ class BridgeKVStorage(
 
         @Volatile
         private var prewarmed = false
+
+        @Volatile
+        private var providerRetryAfterMs = 0L
+
+        @Volatile
+        private var lastFallbackLogAt = 0L
+
+        private fun logFallback(message: String) {
+            val now = System.currentTimeMillis()
+            if (now - lastFallbackLogAt >= FALLBACK_LOG_INTERVAL_MS) {
+                lastFallbackLogAt = now
+                Log.w(TAG, message)
+            }
+        }
 
         private fun wakeModuleApp(context: Context) {
             try {

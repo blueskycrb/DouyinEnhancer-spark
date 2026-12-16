@@ -68,8 +68,8 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: spark-v13
-          name: "抖柚 + 每日续火花（合并版·磁盘快照修复偶发不生效）"
+          tag_name: spark-v14
+          name: "抖柚 + 每日续火花（合并版·修复偶发不生效）"
           body: |
             在 DouyinEnhancer 中合并「打开抖音时每日续火花」，并修复偶发不生效问题：
             - 修复偶发不生效：MIUI 会拦截抖音进程拉起模块 App 的 ContentProvider/广播；现每次成功读取配置后在宿主私有目录写磁盘快照，模块 App 被回收时冷启动自动回退磁盘快照，不再把开关误读为默认 false 跳过 hook（续火花配置/已发记录同样有本地缓存）
