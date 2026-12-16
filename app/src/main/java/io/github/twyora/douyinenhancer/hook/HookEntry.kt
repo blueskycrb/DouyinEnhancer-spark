@@ -9,6 +9,7 @@ import io.github.twyora.douyinenhancer.BuildConfig
 import io.github.twyora.douyinenhancer.bridge.ModuleApp
 import io.github.twyora.douyinenhancer.config.ConfigManager
 import io.github.twyora.douyinenhancer.config.kvstorage.BridgeKVStorage
+import io.github.twyora.douyinenhancer.constant.IKVStorages
 import io.github.twyora.douyinenhancer.hook.spark.DailySparkHooker
 import io.github.twyora.douyinenhancer.hook.spark.SparkImBridge
 import io.github.twyora.douyinenhancer.utils.MimeTypeDetector
@@ -37,6 +38,16 @@ object HookEntry : YukiHookXposedModule {
                 withApplicationReady { application ->
                     ModuleApp.init(this@withProcess)
                     ConfigManager.init(application, BridgeKVStorage.Companion)
+                    runCatching {
+                        val ready = BridgeKVStorage.prewarm(
+                            application,
+                            listOf(
+                                IKVStorages.SETTINGS_STORAGE_NAME,
+                                IKVStorages.MODULE_STORAGE_NAME,
+                            ),
+                        )
+                        YLog.info("$TAG: config bridge prewarm = $ready")
+                    }.onFailure { YLog.error("$TAG: config bridge prewarm failed", it) }
                     SparkImBridge.init(application)
                     MimeTypeDetector.init(this@withProcess.module.javaClass.classLoader)
                     // load cached HookInfo and run hooks when app context is available
