@@ -70,6 +70,12 @@
             android:exported="true"
             android:grantUriPermissions="true" />
 
+        <provider
+            android:name=".bridge.ConfigBridgeProvider"
+            android:authorities="io.github.twyora.douyinenhancer.config"
+            android:exported="true"
+            android:grantUriPermissions="true" />
+
         <meta-data
             android:name="xposedmodule"
             android:value="true" />
